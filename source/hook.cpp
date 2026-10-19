@@ -101,7 +101,7 @@
 // ---------------------------------------------------------------------------
 extern "C" __declspec(dllexport) int __cdecl st_localizer_api_version() { return 1; }
 extern "C" __declspec(dllexport) const char* __cdecl st_localizer_version() {
-    return "0.1.0";
+    return "1.0.4";
 }
 
 #if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)

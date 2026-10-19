@@ -1,4 +1,4 @@
-; Inno Setup is the sole supported installer. Runtime payload is allowlisted.
+﻿; Inno Setup is the sole supported installer. Runtime payload is allowlisted.
 #ifndef PayloadInclude
   #error Build using source\build_inno.bat
 #endif
@@ -15,6 +15,8 @@
 AppId={#ProductId}
 AppName={#ProductName}
 AppVersion={#PackageVersion}
+VersionInfoVersion={#PackageVersion}
+VersionInfoProductVersion={#PackageVersion}
 AppPublisher=神说要凑数
 AppPublisherURL=https://space.bilibili.com/281243426
 AppSupportURL=https://github.com/iillya/SpeedTreeChinese
@@ -90,6 +92,13 @@ var
   SettingsPath: String;
   PayloadNames: TArrayOfString;
 
+function CheckTargetEx(Directory: String; CheckVersion, CheckRunning: Boolean; Message: String; Capacity: Cardinal): Boolean;
+external 'CheckTargetEx@files:support.dll stdcall setuponly';
+function QueryInstallProcesses(Directory: String): Integer;
+external 'QueryInstallProcesses@files:support.dll stdcall setuponly';
+function StopInstallProcesses(Directory: String; var Stopped: Cardinal; Message: String; Capacity: Cardinal): Boolean;
+external 'StopInstallProcesses@files:support.dll stdcall setuponly';
+
 function CheckTarget(Directory: String; CheckVersion: Boolean; Message: String; Capacity: Cardinal): Boolean;
 external 'CheckTarget@files:support.dll stdcall setuponly';
 function LegacyOwnerEx(Launcher, Owner: String; OwnerCapacity: Cardinal; Message: String; Capacity: Cardinal): Boolean;
@@ -142,12 +151,14 @@ begin
   else Result := Buffer;
 end;
 
+#include "install_policy.iss"
+
 function ValidateDirectory(Directory: String): String;
 var
   Message: String;
 begin
   SetLength(Message, 1024);
-  if CheckTarget(Directory, True, Message, 1024) then Result := ''
+  if CheckTargetEx(Directory, True, False, Message, 1024) then Result := ''
   else Result := BufferText(Message);
 end;
 
@@ -170,13 +181,16 @@ var
   #endif
   RegistryRoot: Integer;
 begin
+  InstallWarnings := '';
+  AssociationReady := True;
+  LegacyReady := True;
   Result := ValidateDirectory(ExpandConstant('{app}'));
   if Result <> '' then Exit;
   #ifndef TestMode
   SetLength(SettingsPath, 32768);
   if not SettingsDirectory(SettingsPath, 32768) then begin
-    Result := '无法定位当前桌面用户的快捷键配置目录，请在登录桌面后重试。';
-    Exit;
+    AddInstallWarning('无法定位快捷键配置目录，将保留原配置；不影响中文启动。');
+    SettingsPath := GetIniString('Install', 'SettingsPath', '', StateFile);
   end;
   SettingsPath := BufferText(SettingsPath);
   #endif
@@ -204,25 +218,26 @@ begin
     SetLength(Owner, 185);
     SetLength(Message, 1024);
     if not PlanProxy(ExpandConstant('{app}'), Owner, 185, Message, 1024) then begin
-      Result := BufferText(Message);
-      Exit;
+      AddInstallWarning(BufferText(Message));
+      AssociationReady := False;
     end;
-    if (ProxySid <> '') and (ProxySid <> BufferText(Owner)) then begin
-      Result := '工程关联属于另一安装用户。请由原用户升级，或取消工程关联选项。';
-      Exit;
+    if AssociationReady and (ProxySid <> '') and (ProxySid <> BufferText(Owner)) then begin
+      AddInstallWarning('工程关联属于另一用户，已保留原关联并跳过此次关联设置。');
+      AssociationReady := False;
     end;
-    ProxySid := BufferText(Owner);
+    if AssociationReady then ProxySid := BufferText(Owner);
   end;
   if LegacySid = '' then begin
     SetLength(Owner, 185);
     SetLength(Message, 1024);
     if not LegacyOwnerEx(InstallRoot + '\SpeedTreeChineseLauncher.exe', Owner, 185, Message, 1024) then begin
-      Result := BufferText(Message);
-      Exit;
+      AddInstallWarning(BufferText(Message));
+      LegacyReady := False;
     end;
-    LegacySid := BufferText(Owner);
+    if LegacyReady then LegacySid := BufferText(Owner);
   end;
   #endif
+  Result := EnsureInstallStopped(ExpandConstant('{app}'));
 end;
 
 procedure BackupExistingPayload;
@@ -262,13 +277,15 @@ var
   Message: String;
 begin
   if CurStep = ssInstall then begin
+    if EnsureInstallStopped(ExpandConstant('{app}')) <> '' then
+      RaiseException('尚未安全关闭目标软件，未开始替换汉化文件。');
     #ifndef TestMode
     if FileExists(ExpandConstant('{userdesktop}\SpeedTree 中文版.lnk')) and
       not DeleteFile(ExpandConstant('{userdesktop}\SpeedTree 中文版.lnk')) then
-      RaiseException('无法清理旧版当前用户桌面快捷方式，请关闭占用程序后重试。');
+      AddInstallWarning('无法清理旧版当前用户桌面快捷方式，请关闭占用程序后重试。');
     if FileExists(ExpandConstant('{userprograms}\SpeedTree 中文版.lnk')) and
       not DeleteFile(ExpandConstant('{userprograms}\SpeedTree 中文版.lnk')) then
-      RaiseException('无法清理旧版当前用户开始菜单快捷方式，请关闭占用程序后重试。');
+      AddInstallWarning('无法清理旧版当前用户开始菜单快捷方式，请关闭占用程序后重试。');
     #endif
     BackupExistingPayload;
   end;
@@ -289,16 +306,23 @@ begin
         'Software\Microsoft\Windows\CurrentVersion\Uninstall\SpeedTreeChinese.Inno.Experimental_is1');
       #endif
     #ifndef TestMode
-    if (LegacySid <> '') and not RestoreLegacySetup(LegacySid, InstallRoot + '\SpeedTreeChineseLauncher.exe') then
-      RaiseException('旧版工程关联恢复失败。请保留安装目录和备份后重试。');
-    if WizardIsTaskSelected('fileassoc') then begin
+    if LegacyReady and (LegacySid <> '') and not RestoreLegacySetup(LegacySid, InstallRoot + '\SpeedTreeChineseLauncher.exe') then
+      AddInstallWarning('旧版工程关联恢复失败，已保留恢复记录。');
+    if WizardIsTaskSelected('fileassoc') and AssociationReady then begin
       SetLength(Message, 1024);
       if not ApplyProxy(ExpandConstant('{app}'), ProxySid, Message, 1024) then
-        RaiseException(BufferText(Message) + #13#10 + '汉化文件已安装；请保留安装目录和日志，请勿删除安装目录。');
-      Log('Verified official command proxy installed for user: ' + ProxySid);
+        AddInstallWarning(BufferText(Message) + #13#10 + '汉化文件已安装；请保留安装目录和日志，请勿删除安装目录。')
+      else Log('Verified official command proxy installed for user: ' + ProxySid);
     end;
     #endif
-    CleanupInstallerBackups;
+    try
+      CleanupInstallerBackups;
+    except
+      AddInstallWarning(GetExceptionMessage);
+    end;
+    if not SetIniString('Install', 'ProxyOwnerSid', ProxySid, StateFile) then
+      RaiseException('文件已安装，但关联恢复记录无法保存，请保留日志和安装目录。');
+    FinishInstallPolicy;
   end;
 end;
 

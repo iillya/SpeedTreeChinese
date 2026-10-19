@@ -37,7 +37,7 @@
 2. 选择 SpeedTree 的安装目录，即含有 `SpeedTree_Modeler.exe` 的 `win64` 文件夹。通常默认就是：
 
    ```
-   C:\Program Files\SpeedTree\SpeedTree Modeler v10.2.0\win64
+   C:\Program Files\SpeedTree\SpeedTree Modeler v1.0.4\win64
    ```
 
 3. 按向导点击“安装”。
