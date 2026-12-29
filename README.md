@@ -1,5 +1,9 @@
 # SpeedTree 中文补丁
 
+[下载正式版 v1.0.5](https://github.com/iillya/SpeedTreeChinese/releases/tag/v1.0.5)
+
+安装前请保存工程。软件运行时，只要补丁文件可安全写入就能继续安装，重启软件后生效。仅在文件确实被占用且确认对应进程时，安装器才会询问是否强制关闭。工程关联失败时可用中文快捷方式启动。
+
 当前仅提供 **Inno Setup 安装器**，文件名为 `SpeedTreeChineseInstaller.exe`。安装、更新、迁移及卸载说明见 [安装指南](docs/installer.md)。卸载请使用 Windows“已安装的应用”，不再使用旧安装器。
 
 把 **SpeedTree Modeler** 的界面汉化成中文的小工具。它只在 SpeedTree 运行时，于**显示层**把界面文字替换成中文；Qt 样式绘制会按译文计算局部文字区域。
